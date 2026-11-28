@@ -11,6 +11,7 @@ import '../../providers/coach/custom_training_plan_provider.dart';
 import '../../providers/slot_selection_provider.dart';
 import '../../providers/training_session_provider.dart';
 import '../../providers/user_profile_provider.dart';
+import '../../services/custom_plan_week_service.dart';
 import '../../services/custom_training_plan_mapper.dart';
 import '../../services/today_training_service.dart';
 import '../../l10n/app_localizations.dart';
@@ -396,12 +397,180 @@ class TodayTrainingScreen extends ConsumerWidget {
       return;
     }
 
+    // U plánů po týdnech se vynechaný trénink vrátí sám (je pořád
+    // neodcvičený), takže dotaz „dodělat vynechaný den“ není potřeba.
+    final scheduled = CustomPlanWeekService.compute(
+          activePlan,
+          ref.read(trainingSessionProvider),
+          DateTime.now(),
+        ) !=
+        null;
+
     await notifier.setOverrideDayForPlan(
       planId: activePlan.id,
       dayIndex: selectedIndex,
-      originalDayIndex:
-          _defaultTodayDayIndex(
-        activePlan.days.length,
+      originalDayIndex: scheduled
+          ? null
+          : _defaultTodayDayIndex(
+              activePlan.days.length,
+            ),
+    );
+  }
+
+  Widget _weekDoneScaffold({
+    required BuildContext context,
+    required WidgetRef ref,
+    required CustomTrainingPlan plan,
+    required PlanWeekStatus status,
+    required DateTime today,
+    required AppLocalizations l10n,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    String fmt(DateTime d) => '${d.day}. ${d.month}.';
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.todayTraining)),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Icon(Icons.emoji_events, size: 56, color: cs.primary),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Tento týden máš odcvičeno',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Všechny tréninky plánu „${plan.name}“ na tento týden '
+                    'jsou hotové (${status.doneCount}/${status.total}, '
+                    '${fmt(status.weekStart)} – ${fmt(status.weekEnd)}). '
+                    'Odpočinek je taky součást tréninku – svaly rostou '
+                    'při regeneraci.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                  if (status.missedLastWeek.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      status.missedLastWeek.length > 1
+                          ? 'Z minulého týdne můžeš dodělat vynechané tréninky:'
+                          : 'Z minulého týdne můžeš dodělat vynechaný trénink:',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final i in status.missedLastWeek)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.tonalIcon(
+                            icon: const Icon(Icons.replay),
+                            label: Text(
+                              'Dodělat: ${plan.days[i].name}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onPressed: () async {
+                              final dayPlan = CustomTrainingPlanMapper
+                                  .toWeeklyPlan(plan)[i];
+                              await ref
+                                  .read(trainingSessionProvider.notifier)
+                                  .setCompletedIfAllLogged(
+                                    date: today,
+                                    baseSession: TrainingSession(
+                                      date: today,
+                                      dayPlan: dayPlan,
+                                      entries: const [],
+                                      completed: false,
+                                    ),
+                                  );
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Chceš si ještě zacvičit? Připravím ti lehké fullbody '
+                    '(celé tělo, 2 série po 10 opakováních), které nenaruší '
+                    'hlavní plán.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.fitness_center),
+                      label: const Text('Vygenerovat fullbody navíc'),
+                      onPressed: () async {
+                        await ref
+                            .read(trainingSessionProvider.notifier)
+                            .setCompletedIfAllLogged(
+                              date: today,
+                              baseSession: TrainingSession(
+                                date: today,
+                                dayPlan:
+                                    CustomPlanWeekService.bonusFullbody(today),
+                                entries: const [],
+                                completed: false,
+                              ),
+                            );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.list_alt),
+                      label: Text(l10n.changeDay),
+                      onPressed: () async {
+                        // Výběr jiného dne plánu na dnešek (uloží se jako
+                        // dnešní trénink, ne jako trvalá změna dne).
+                        final i = await showModalBottomSheet<int>(
+                          context: context,
+                          showDragHandle: true,
+                          builder: (c) => SafeArea(
+                            child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: plan.days.length,
+                              itemBuilder: (_, k) => ListTile(
+                                leading: CircleAvatar(child: Text('${k + 1}')),
+                                title: Text(plan.days[k].name),
+                                onTap: () => Navigator.of(c).pop(k),
+                              ),
+                            ),
+                          ),
+                        );
+                        if (i == null) return;
+                        await ref
+                            .read(trainingSessionProvider.notifier)
+                            .setCompletedIfAllLogged(
+                              date: today,
+                              baseSession: TrainingSession(
+                                date: today,
+                                dayPlan:
+                                    CustomTrainingPlanMapper.toWeeklyPlan(plan)[i],
+                                entries: const [],
+                                completed: false,
+                              ),
+                            );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -502,7 +671,76 @@ class TodayTrainingScreen extends ConsumerWidget {
 
     TrainingSession? session;
 
-    if (activeCustomPlan != null) {
+    // Týdenní plánování vlastního plánu (28.11.2026): trénink na řadě
+    // = první neodcvičený v aktuálním týdnu plánu, ne podle dne v týdnu.
+    TrainingSession? storedToday;
+    for (final s in history) {
+      if (_sameDay(s.date, today)) {
+        storedToday = s;
+        break;
+      }
+    }
+
+    final PlanWeekStatus? weekStatus = activeCustomPlan == null
+        ? null
+        : CustomPlanWeekService.compute(
+            activeCustomPlan,
+            history,
+            today,
+          );
+
+    if (activeCustomPlan != null && weekStatus != null) {
+      final plan = activeCustomPlan;
+      final weeklyPlan = CustomTrainingPlanMapper.toWeeklyPlan(plan);
+      final storedIndex = storedToday == null
+          ? null
+          : CustomPlanWeekService.dayIndexForSession(plan, storedToday);
+      final overrideIndex = _validIndex(
+        plan.overrideDayIndex,
+        plan.days.length,
+      );
+
+      int? index;
+      if (storedToday != null && storedIndex == null) {
+        // Dnes už běží trénink mimo plán (fullbody navíc).
+        session = storedToday;
+      } else if (storedIndex != null) {
+        index = storedIndex;
+      } else if (overrideIndex != null &&
+          !weekStatus.doneIndexes.contains(overrideIndex)) {
+        index = overrideIndex;
+      } else {
+        if (overrideIndex != null) {
+          // Ručně vybraný den je už odcvičený – výběr byl jen na jeden trénink.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            ref
+                .read(customTrainingPlanProvider.notifier)
+                .clearOverrideDayForPlan(planId: plan.id);
+          });
+        }
+        index = weekStatus.nextIndex;
+      }
+
+      if (session == null && index != null && index < weeklyPlan.length) {
+        session = TrainingSession(
+          date: today,
+          dayPlan: weeklyPlan[index],
+          entries: const [],
+          completed: false,
+        );
+      }
+
+      if (session == null && weekStatus.weekDone) {
+        return _weekDoneScaffold(
+          context: context,
+          ref: ref,
+          plan: plan,
+          status: weekStatus,
+          today: today,
+          l10n: l10n,
+        );
+      }
+    } else if (activeCustomPlan != null) {
       final weeklyPlan =
           CustomTrainingPlanMapper.toWeeklyPlan(
         activeCustomPlan,

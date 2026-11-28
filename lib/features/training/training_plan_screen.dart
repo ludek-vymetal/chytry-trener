@@ -1,6 +1,8 @@
 import '../common/missing_goal_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../providers/training_session_provider.dart';
+import '../../services/custom_plan_week_service.dart';
 
 import '../../core/training/training_plan_models.dart';
 import '../../l10n/app_localizations.dart';
@@ -580,13 +582,23 @@ class TrainingPlanScreen extends ConsumerWidget {
       customTrainingPlanProvider.notifier,
     );
 
+    // U plánů po týdnech se vynechaný trénink vrátí sám (zůstane
+    // neodcvičený), dotaz „dodělat vynechaný den“ tedy není potřeba.
+    final scheduled = CustomPlanWeekService.compute(
+          activePlan,
+          ref.read(trainingSessionProvider),
+          DateTime.now(),
+        ) !=
+        null;
+
     await notifier.setOverrideDayForPlan(
       planId: activePlan.id,
       dayIndex: selectedIndex,
-      originalDayIndex:
-          _defaultTodayDayIndex(
-        activePlan.days.length,
-      ),
+      originalDayIndex: scheduled
+          ? null
+          : _defaultTodayDayIndex(
+              activePlan.days.length,
+            ),
     );
   }
 }
