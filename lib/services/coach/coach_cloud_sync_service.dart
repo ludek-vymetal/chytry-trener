@@ -315,7 +315,10 @@ class CoachCloudSyncService {
     try {
       debugPrint('RECONCILE START -> uid=$uid');
 
-      for (final key in CoachStorageService.syncStorageKeys) {
+      // Klíče se synchronizují souběžně (28.11.2026) – dřív postupně jeden po
+      // druhém, což na mobilu trvalo i desítky sekund. Do cloudu se zapisuje
+      // jen tam, kde se sloučená data od cloudu liší.
+      Future<void> syncKey(String key) async {
         try {
           final localItems = await CoachStorageService.loadRawItemsForKey(key);
           final cloudItems = await _loadCloudSnapshotItems(uid, key);
@@ -326,9 +329,8 @@ class CoachCloudSyncService {
               key: key,
               items: localItems,
             );
-
             processedKeys.add(key);
-            continue;
+            return;
           }
 
           final mergedItems = _mergeLists(
@@ -342,11 +344,13 @@ class CoachCloudSyncService {
             items: mergedItems,
           );
 
-          await _uploadCloudSnapshotItems(
-            uid: uid,
-            key: key,
-            items: mergedItems,
-          );
+          if (!sameItems(key, mergedItems, cloudItems)) {
+            await _uploadCloudSnapshotItems(
+              uid: uid,
+              key: key,
+              items: mergedItems,
+            );
+          }
 
           processedKeys.add(key);
 
@@ -360,7 +364,12 @@ class CoachCloudSyncService {
         }
       }
 
-      // Profily klientů, výkony, jídelníčky a nastavení.
+      await Future.wait([
+        for (final key in CoachStorageService.syncStorageKeys) syncKey(key),
+      ]);
+
+      // Profily klientů, výkony, jídelníčky a nastavení – až po klientech
+      // (zálohy profilů se párují se seznamem klientů).
       try {
         await ExtraBackupService.reconcile();
         processedKeys.add(ExtraBackupService.snapshotKey);
