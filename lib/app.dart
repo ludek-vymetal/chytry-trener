@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/nav/active_client_profile_sync.dart';
 import 'core/nav/switch_mode.dart';
@@ -553,6 +554,9 @@ class _CoachSessionBootstrapState
   Object? _syncError;
   String? _lastSyncedUid;
 
+  /// UID účtu, který na tomto zařízení už prošel úplnou synchronizací.
+  static const _syncOkKey = 'coach_full_sync_ok_uid';
+
   /// Průběžná synchronizace s ostatními zařízeními trenéra (mobil ↔ PC).
   Timer? _liveTimer;
   StreamSubscription<Set<String>>? _changesSub;
@@ -679,19 +683,42 @@ class _CoachSessionBootstrapState
         ref.invalidate(userProfileProvider);
       }
 
-      // Web: když se synchronizace se zasekne (prohlížeč / Firestore), po 40 s pustit trenéra dál –
-      // data se pak dotáhnou průběžnou synchronizací (každých 60 s).
-      final report = kIsWeb
-          ? await CoachCloudSyncService.safeReconcileLocalAndCloud().timeout(
-              const Duration(seconds: 40),
-              onTimeout: () {
-                debugPrint('COACH SESSION SYNC -> TIMEOUT 40 s (web), pokračuji');
-                final t = DateTime.now();
-                return CoachCloudSyncReport(
-                    success: false, startedAt: t, finishedAt: t, processedKeys: const [],
-                    warnings: const ['timeout']);
-              })
-          : await CoachCloudSyncService.safeReconcileLocalAndCloud();
+      // Rychlý start (28.11.2026): když už tenhle účet na zařízení jednou
+      // synchronizací prošel, data jsou v telefonu – aplikace se otevře hned
+      // a synchronizace doběhne na pozadí. Celoobrazovkové čekání jen poprvé.
+      final prefs = await SharedPreferences.getInstance();
+      if (!switched && prefs.getString(_syncOkKey) == uid) {
+        if (!mounted) return;
+        setState(() {
+          _lastSyncedUid = uid;
+          _isSyncing = false;
+          _syncError = null;
+        });
+        unawaited(() async {
+          try {
+            final r = await CoachCloudSyncService.safeReconcileLocalAndCloud();
+            debugPrint('COACH SESSION SYNC (pozadí) -> success=${r.success}');
+            if (mounted) AppProviderInvalidation.invalidateAll(ref);
+          } catch (e) {
+            debugPrint('COACH SESSION SYNC (pozadí) ERROR -> $e');
+          }
+        }());
+        return;
+      }
+
+      // Když se synchronizace zasekne (síť / Firestore), po 20 s (web 40 s) pustit
+      // trenéra dál – data se pak dotáhnou průběžnou synchronizací (každých 60 s).
+      final report = await CoachCloudSyncService.safeReconcileLocalAndCloud().timeout(
+        Duration(seconds: kIsWeb ? 40 : 20),
+        onTimeout: () {
+          debugPrint('COACH SESSION SYNC -> TIMEOUT, pokračuji');
+          final t = DateTime.now();
+          return CoachCloudSyncReport(
+              success: false, startedAt: t, finishedAt: t, processedKeys: const [],
+              warnings: const ['timeout']);
+        },
+      );
+      if (report.success) await prefs.setString(_syncOkKey, uid);
 
       debugPrint(
         'COACH SESSION SYNC -> success=${report.success} processed=${report.processedKeys} warnings=${report.warnings}',
