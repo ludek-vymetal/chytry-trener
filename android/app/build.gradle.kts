@@ -64,3 +64,15 @@ android {
 flutter {
     source = "../.."
 }
+
+// 16 KB stránkování (Google Play, 30.11.2026): knihovna libdatastore_shared_counter.so ze starší
+// AndroidX DataStore (tahá ji shared_preferences_android) nebyla zarovnaná na 16 KB.
+// Vynutí novější DataStore pro všechny balíčky.
+configurations.all {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.datastore") {
+            useVersion("1.3.0")
+            because("16 KB page size – zarovnaná libdatastore_shared_counter.so")
+        }
+    }
+}
