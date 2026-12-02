@@ -27,6 +27,8 @@ dependencies:
   file_selector: ^1.0.3
   firebase_core: ^4.6.0
   firebase_auth: ^6.3.0
+  # push notifikace SPAL (končící členství, připomenutí rezervace)
+  firebase_messaging: ^16.0.0
   cloud_firestore: ^6.2.0
   uuid: ^4.4.0
   path_provider: ^2.1.5

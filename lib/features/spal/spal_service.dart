@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'spal_config.dart';
+import 'spal_push.dart';
 
 /// Propojení se SPAL Strength Gym (vstupy, rezervace, permanentky, členství).
 /// Účet SPAL je samostatný (Supabase) – nemíchá se s účtem trenéra (Firebase).
@@ -17,6 +18,7 @@ class SpalService {
     try {
       await Supabase.initialize(url: spalSupabaseUrl, anonKey: spalSupabaseKey);
       _hotovo = true;
+      unawaited(SpalPush.zaregistrovat());
       Supabase.instance.client.auth.onAuthStateChange.listen((e) {
         if (e.event == AuthChangeEvent.signedOut && !_odhlasujiSam && !_overuji) {
           proc ??= 'Přihlášení ukončil server (${DateTime.now().toString().substring(11, 19)}). '
@@ -64,11 +66,13 @@ class SpalService {
       _overuji = false;
       _zmena.add(null);
     }
+    unawaited(SpalPush.zaregistrovat());
   }
 
   static Future<void> zapomenuteHeslo(String email) => db.auth.resetPasswordForEmail(email.trim());
   static Future<void> zmenitHeslo(String heslo) => db.auth.updateUser(UserAttributes(password: heslo));
   static Future<void> odhlasit() async {
+    await SpalPush.odregistrovat();
     _odhlasujiSam = true;
     try {
       await db.auth.signOut();
@@ -80,6 +84,7 @@ class SpalService {
   /// Smaže přihlašovací účet SPAL (požadavek Google Play / App Store). Karta zákazníka
   /// s doklady zůstává ve fitku, obsluha dostane úkol údaje do 30 dnů smazat.
   static Future<void> smazatUcet() async {
+    await SpalPush.odregistrovat();
     await db.rpc('smazat_muj_ucet');
     try {
       await odhlasit();
