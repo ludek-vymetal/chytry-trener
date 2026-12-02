@@ -241,6 +241,7 @@ class SpalPrehled extends ConsumerWidget {
             ref.invalidate(spalInfoProvider);
           },
           child: ListView(padding: const EdgeInsets.only(top: 8, bottom: 100), children: [
+            ..._spalKonciPlatnost(prehled, depozit, depozitDo),
             tlacitko('Nová rezervace', Icons.event_available, () => otevritNovouRezervaci(context), hlavni: true),
             tlacitko('Koupit členství', Icons.workspace_premium_outlined,
                 () => Navigator.push(context, MaterialPageRoute(builder: (_) => const KoupitClenstvi()))),
@@ -640,4 +641,60 @@ class SpalProfilKarta extends ConsumerWidget {
       ),
     );
   }
+}
+
+
+/// Upozornění na končící platnost (jako aplikace Clubspire): členství, permanentka a depozit,
+/// které končí do 7 dní a nemají navazující.
+List<Widget> _spalKonciPlatnost(Map<String, dynamic>? prehled, num depozit, Object? depozitDo) {
+  if (prehled == null) return const [];
+  final dnes = DateTime.now();
+  final den = DateTime(dnes.year, dnes.month, dnes.day);
+  int? zbyvaDni(Object? iso) {
+    if (iso is! String) return null;
+    final d = DateTime.tryParse(iso);
+    if (d == null) return null;
+    return DateTime(d.year, d.month, d.day).difference(den).inDays;
+  }
+
+  String dni(int n) => n == 0 ? 'dnes' : n == 1 ? 'zítra' : 'za $n ${n < 5 ? 'dny' : 'dní'}';
+  final hlasky = <String>[];
+  final clenstvi = (prehled['clenstvi'] as List? ?? const []).cast<Map>();
+  final posledniClenstvi = clenstvi.map((c) => zbyvaDni(c['do'])).whereType<int>().fold<int?>(
+      null, (a, b) => a == null || b > a ? b : a);
+  if (posledniClenstvi != null && posledniClenstvi <= 7) {
+    hlasky.add('Členství končí ${dni(posledniClenstvi)}.');
+  }
+  final perm = (prehled['permanentky'] as List? ?? const []).cast<Map>();
+  final posledniPerm = perm.map((p) => zbyvaDni(p['do'])).whereType<int>().fold<int?>(
+      null, (a, b) => a == null || b > a ? b : a);
+  if (posledniPerm != null && posledniPerm <= 7) {
+    hlasky.add('Permanentka končí ${dni(posledniPerm)}.');
+  }
+  final dep = zbyvaDni(depozitDo);
+  if (depozit > 0 && dep != null && dep <= 7) {
+    hlasky.add('Depozit propadá ${dni(dep)}.');
+  }
+  if (hlasky.isEmpty) return const [];
+  return [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF3A2E00),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: spalZluta),
+        ),
+        child: Row(children: [
+          const Icon(Icons.warning_amber_rounded, color: spalZluta),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(hlasky.join('\n'),
+                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      ),
+    ),
+  ];
 }
