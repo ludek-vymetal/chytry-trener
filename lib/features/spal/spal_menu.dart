@@ -390,7 +390,7 @@ class SpalNapoveda extends StatelessWidget {
       Icons.card_giftcard,
       'Vouchery',
       'Koupený voucher najdeš v Účet → Vouchery i s číslem. Uplatníš ho na recepci (číslo nebo čárový kód). '
-          'Platí 6 měsíců.',
+          'Platí 3 měsíce.',
     ),
     (
       Icons.notifications_none,

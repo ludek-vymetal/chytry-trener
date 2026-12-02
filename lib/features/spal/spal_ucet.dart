@@ -481,7 +481,7 @@ class _KoupitVoucherState extends State<KoupitVoucher> {
           onChanged: (x) => setState(() => _castka = x ?? 500),
         ),
         const SizedBox(height: 10),
-        _udaj('Platnost', '6 měsíců'),
+        _udaj('Platnost', '3 měsíce'),
         _udaj('Cena', spalKc(_castka), zlute: true),
         const SizedBox(height: 8),
         const Text('Voucher najdeš v Můj účet → Vouchery, s číslem pro uplatnění na recepci.',
