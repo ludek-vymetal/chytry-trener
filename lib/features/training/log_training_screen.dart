@@ -148,6 +148,8 @@ class _TrainingLogScreenState extends ConsumerState<BulkLogTrainingScreen> {
       // tlačítka Přidat sérii / Uložit zůstávají vždy dole.
       body: ListView(
         padding: const EdgeInsets.all(16),
+        // tažením seznamu se klávesnice schová (iPhone u číselné klávesnice nemá tlačítko Hotovo)
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
             if (planned.isNotEmpty) ...[
               const Align(
@@ -207,9 +209,10 @@ class _TrainingLogScreenState extends ConsumerState<BulkLogTrainingScreen> {
               ),
           ],
         ),
+      // tlačítka se zvednou nad klávesnici, aby šlo uložit i s otevřenou klávesnicí
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
           child: Row(
               children: [
                 TextButton.icon(
@@ -218,6 +221,11 @@ class _TrainingLogScreenState extends ConsumerState<BulkLogTrainingScreen> {
                   label: const Text('Přidat sérii'),
                 ),
                 const Spacer(),
+                if (MediaQuery.viewInsetsOf(context).bottom > 0)
+                  TextButton(
+                    onPressed: () => FocusScope.of(context).unfocus(),
+                    child: const Text('Hotovo'),
+                  ),
                 ElevatedButton(
                   onPressed: _save,
                   child: const Text('Uložit'),
@@ -235,4 +243,4 @@ class _Row {
   final TextEditingController repsCtrl;
 
   _Row({required this.weightCtrl, required this.repsCtrl});
-}
+}

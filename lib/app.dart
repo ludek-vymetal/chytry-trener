@@ -89,6 +89,12 @@ class MyApp extends ConsumerWidget {
       builder: (context, child) {
         // velké písmo v nastavení telefonu nesmí rozbít rozložení (max. +15 %)
         child = MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15, child: child ?? const SizedBox.shrink());
+        // klepnutí mimo pole schová klávesnici – v celé aplikaci (iPhone číselná klávesnice nemá Hotovo)
+        child = GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child,
+        );
         return ActiveClientProfileSync(
           child: CoachingSyncListener(
             child: child,
