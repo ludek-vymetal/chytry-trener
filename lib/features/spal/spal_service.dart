@@ -97,7 +97,32 @@ class SpalService {
   static List<Map<String, dynamic>> _l(Object? v) =>
       [for (final x in (v as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
 
-  static Future<Map<String, dynamic>> prehled() async => _m(await db.rpc('muj_spal'));
+  /// Krátký výpadek serveru (504 Gateway Timeout, 502/503, ztracené spojení) – ne chyba programu.
+  static bool jeVypadek(Object e) {
+    if (e is TimeoutException) return true;
+    if (e is PostgrestException) {
+      if (const {'502', '503', '504', '520', '522', '524'}.contains(e.code)) return true;
+      if (e.message.isEmpty && '${e.details}'.contains('Timeout')) return true;
+      return false;
+    }
+    final t = e.toString();
+    return t.contains('SocketException') || t.contains('ClientException') ||
+        t.contains('Failed host lookup') || t.contains('Connection closed') || t.contains('Connection reset');
+  }
+
+  /// Čtení ze serveru: při krátkém výpadku to samo zkusí ještě 2× (po 2 a 5 s), než ukáže chybu.
+  static Future<T> _cti<T>(Future<T> Function() dotaz) async {
+    for (var pokus = 0;; pokus++) {
+      try {
+        return await dotaz();
+      } catch (e) {
+        if (pokus >= 2 || !jeVypadek(e)) rethrow;
+        await Future<void>.delayed(Duration(seconds: pokus == 0 ? 2 : 5));
+      }
+    }
+  }
+
+  static Future<Map<String, dynamic>> prehled() async => _cti(() async => _m(await db.rpc('muj_spal')));
 
   /// Měření z váhy FitMao ve fitku – jen vlastní (podle přihlášení),
   /// nejnovější první. [od] = jen novější než tento čas.
@@ -108,11 +133,11 @@ class SpalService {
   static Future<List<Map<String, dynamic>>> mereniMychKlientu({DateTime? od}) async => _l(
         await db.rpc('mereni_mych_klientu', params: {'p_od': od?.toUtc().toIso8601String()}),
       );
-  static Future<Map<String, dynamic>> info() async => _m(await db.rpc('spal_info'));
-  static Future<Map<String, dynamic>> ucet() async => _m(await db.rpc('muj_ucet'));
-  static Future<Map<String, dynamic>> nabidka() async => _m(await db.rpc('nabidka_web'));
-  static Future<List<Map<String, dynamic>>> rezNabidka() async => _l(await db.rpc('rez_nabidka_web'));
-  static Future<List<Map<String, dynamic>>> mojeRezervace() async => _l(await db.rpc('moje_rezervace'));
+  static Future<Map<String, dynamic>> info() async => _cti(() async => _m(await db.rpc('spal_info')));
+  static Future<Map<String, dynamic>> ucet() async => _cti(() async => _m(await db.rpc('muj_ucet')));
+  static Future<Map<String, dynamic>> nabidka() async => _cti(() async => _m(await db.rpc('nabidka_web')));
+  static Future<List<Map<String, dynamic>>> rezNabidka() async => _cti(() async => _l(await db.rpc('rez_nabidka_web')));
+  static Future<List<Map<String, dynamic>>> mojeRezervace() async => _cti(() async => _l(await db.rpc('moje_rezervace')));
 
   static Future<List<DateTime>> volne(int objekt, DateTime den) async {
     final r = await db.rpc('rez_volne_web', params: {
@@ -156,6 +181,7 @@ class SpalService {
   /// Sešit chyb ve fitku (recepce: Nástroje → Sešit chyb). Jen když je zákazník přihlášený
   /// do SPAL (bez přihlášení server zápis nepřijme). Nikdy nevyhodí chybu.
   static final _hlaseno = <String, DateTime>{};
+  static final _vypadky = <DateTime>[];
   static Future<void> zapsatChybu(String zprava, {String? detail, String? kde}) async {
     try {
       if (!prihlasen) return;
@@ -177,11 +203,26 @@ class SpalService {
 
   /// Srozumitelná chyba ze serveru.
   static String chyba(Object e) {
+    // krátký výpadek serveru se do sešitu zapíše, až když se během 10 minut opakuje 3× (jinak jen šum)
+    if (jeVypadek(e)) {
+      final ted = DateTime.now();
+      _vypadky.removeWhere((t) => ted.difference(t).inMinutes >= 10);
+      // stejná chyba se při překreslení obrazovky hlásí víckrát hned po sobě – počítá se jednou za 30 s
+      if (_vypadky.isEmpty || ted.difference(_vypadky.last).inSeconds >= 30) _vypadky.add(ted);
+      if (_vypadky.length >= 3) {
+        _vypadky.clear();
+        zapsatChybu('Server SPAL opakovaně neodpovídá (3× za 10 min): $e',
+            kde: 'SPAL v aplikaci', detail: StackTrace.current.toString());
+      }
+      return 'Server SPAL teď neodpovídá – zkus to prosím za chvíli znovu.';
+    }
     // hlášky pro zákazníka z databáze (P0001) nejsou chyby programu – ostatní do sešitu chyb
     if (!(e is PostgrestException && e.code == 'P0001') && e is! AuthException) {
       zapsatChybu(e.toString(), kde: 'SPAL v aplikaci', detail: StackTrace.current.toString());
     }
-    if (e is PostgrestException) return e.message;
+    if (e is PostgrestException) {
+      return e.message.isEmpty ? 'Něco se nepovedlo – zkus to prosím za chvíli znovu.' : e.message;
+    }
     if (e is AuthException) return e.message;
     if (e is FunctionException) {
       final d = e.details;
