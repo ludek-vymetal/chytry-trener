@@ -24,6 +24,9 @@ class SpalMereniSync {
   SpalMereniSync._();
 
   static DateTime? _naposled;
+  /// V jakém módu se naposled načítalo – po přepnutí trenér ↔ uživatel se načte hned znovu
+  /// (jinak by uživatel 30 min neviděl svoje měření, když předtím SPAL otevřel jako trenér).
+  static AppRole? _naposledRole;
   static bool _bezi = false;
 
   static const _prefix = 'spal:';
@@ -246,11 +249,14 @@ class SpalMereniSync {
   static Future<int?> nacist(WidgetRef ref, {bool vynutit = false}) async {
     if (!SpalService.prihlasen || _bezi) return null;
     final ted = DateTime.now();
+    final role = ref.read(appRoleProvider);
     if (!vynutit &&
         _naposled != null &&
+        _naposledRole == role &&
         ted.difference(_naposled!) < const Duration(minutes: 30)) {
       return null;
     }
+    _naposledRole = role;
 
     // Trenér: měření klientů, kteří mu na recepci dali souhlas se sdílením.
     var odKlientu = 0;
