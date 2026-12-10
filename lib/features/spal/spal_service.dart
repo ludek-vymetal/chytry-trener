@@ -69,7 +69,8 @@ class SpalService {
     unawaited(SpalPush.zaregistrovat());
   }
 
-  static Future<void> zapomenuteHeslo(String email) => db.auth.resetPasswordForEmail(email.trim());
+  static Future<void> zapomenuteHeslo(String email) => db.auth.resetPasswordForEmail(email.trim(),
+      redirectTo: 'https://spal-tablet.pages.dev/heslo.html');
   static Future<void> zmenitHeslo(String heslo) => db.auth.updateUser(UserAttributes(password: heslo));
   static Future<void> odhlasit() async {
     await SpalPush.odregistrovat();
