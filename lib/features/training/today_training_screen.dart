@@ -692,13 +692,36 @@ class TodayTrainingScreen extends ConsumerWidget {
     if (activeCustomPlan != null && weekStatus != null) {
       final plan = activeCustomPlan;
       final weeklyPlan = CustomTrainingPlanMapper.toWeeklyPlan(plan);
-      final storedIndex = storedToday == null
+      var storedIndex = storedToday == null
           ? null
           : CustomPlanWeekService.dayIndexForSession(plan, storedToday);
-      final overrideIndex = _validIndex(
+      // Dnešní prázdný (nic nezapsaného) trénink ze špatného týdne plánu nedržet.
+      if (storedToday != null &&
+          storedIndex != null &&
+          !storedToday.completed &&
+          storedToday.entries.isEmpty &&
+          !weekStatus.weekDayIndexes.contains(storedIndex) &&
+          !weekStatus.missedLastWeek.contains(storedIndex)) {
+        storedToday = null;
+        storedIndex = null;
+      }
+      var overrideIndex = _validIndex(
         plan.overrideDayIndex,
         plan.days.length,
       );
+      // Ručně zvolený den platí jen pro aktuální týden plánu (nebo dodělání
+      // vynechaného z minulého týdne). Starý výběr z dřívějšího týdne by jinak
+      // „visel“ navždy – např. 14.12. se ukazoval Týden 1 (22.11.–28.11.).
+      if (overrideIndex != null &&
+          !weekStatus.weekDayIndexes.contains(overrideIndex) &&
+          !weekStatus.missedLastWeek.contains(overrideIndex)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          ref
+              .read(customTrainingPlanProvider.notifier)
+              .clearOverrideDayForPlan(planId: plan.id);
+        });
+        overrideIndex = null;
+      }
 
       int? index;
       if (storedToday != null && storedIndex == null) {
